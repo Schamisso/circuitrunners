@@ -1,0 +1,11 @@
+{
+  "name": "Circuit Breakers",
+  "short_name": "Circuit Breakers",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1a1530",
+  "theme_color": "#1a1530",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
