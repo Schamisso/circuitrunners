@@ -228,6 +228,7 @@ function near(x, y, i0) {
   }
   return bi;
 }
+function nearAll(x, y) { let bi = 0, bd = 1e18; for (let j = 0; j < T.N; j++) { const dx = x - T.X[j], dy = y - T.Y[j], d = dx * dx + dy * dy; if (d < bd) { bd = d; bi = j; } } return bi; }
 function latOf(x, y, i) { return (x - T.X[i]) * T.NX[i] + (y - T.Y[i]) * T.NY[i]; }
 function crossed(a, b, r) { const N = T.N, d2 = (b - a + N) % N, d1 = (r - a + N) % N; return d2 > 0 && d2 < N / 2 && d1 > 0 && d1 <= d2; }
 
@@ -251,11 +252,11 @@ function stepCar(c, st, mx, dt) {
   if (!c.air) {
     const slope = slopeAt(i) * Math.cos(c.a - T.A[i]);
     let max = 390 * mx * Math.max(.8, Math.min(1.35, 1 - slope * 1.4));
-    if (c.boost > 0) max *= 1.45;
-    if (c.small > 0) max *= .82;
-    f += ((c.boost > 0 ? 800 : 340) - 500 * slope) * dt;
+    if (c.boost > 0) max *= 1.3;
+    if (c.small > 0) max *= .9;
+    f += ((c.boost > 0 ? 600 : 340) - 500 * slope) * dt;
     if (f > max) f += (max - f) * Math.min(1, 3 * dt);
-    if (c.spin > 0) f *= Math.exp(-1.6 * dt);
+    if (c.spin > 0) f *= Math.exp(-1 * dt);
     l *= Math.exp(-(c.spin > 0 ? 1.5 : 7 * w.grip) * dt);
     if (!c.spin && st === 0 && Math.abs(l) < 5) l *= .9;
   }
@@ -321,9 +322,9 @@ function collide(cars) {
 function useItem(c) {
   const it = c.item; c.item = 0;
   const fx = Math.cos(c.a), fy = Math.sin(c.a);
-  if (it === 1) c.boost = 1.6;
+  if (it === 1) c.boost = 1.2;
   else if (it === 2) { G.oils.push({ x: c.x - fx * 30, y: c.y - fy * 30, z: T.H[c.i], t: 14 }); if (G.oils.length > 6) G.oils.shift(); }
-  else if (it === 3) { for (const o of G.cars) if (o !== c && o.al) o.small = 5; }
+  else if (it === 3) { for (const o of G.cars) if (o !== c && o.al) o.small = 3.5; }
   else if (it === 4) {
     let tg = null;
     for (const o of G.cars) if (o !== c && o.al && o.pr > c.pr && (!tg || o.pr < tg.pr)) tg = o;
@@ -339,7 +340,7 @@ function updateItems(dt) {
     if (!c.item) for (const b of G.boxes) if (b.t <= 0 && Math.abs(c.z - T.H[b.i]) < 18 && Math.hypot(c.x - b.x, c.y - b.y) < 24) {
       c.item = 1 + (Math.random() * 4 | 0); c.hold = G.time; b.t = 5; break;
     }
-    for (const o of G.oils) if (Math.abs(c.z - o.z) < 12 && Math.hypot(c.x - o.x, c.y - o.y) < 22) hit(c, 1);
+    for (const o of G.oils) if (Math.abs(c.z - o.z) < 12 && Math.hypot(c.x - o.x, c.y - o.y) < 22) hit(c, .7);
   }
   for (const o of G.oils) o.t -= dt;
   G.oils = G.oils.filter(o => o.t > 0);
@@ -348,8 +349,8 @@ function updateItems(dt) {
     const tg = G.cars.find(c => c.s === m.tg && c.al);
     if (tg) {
       let d = Math.atan2(tg.y - m.y, tg.x - m.x) - m.a; d = Math.atan2(Math.sin(d), Math.cos(d));
-      m.a += Math.max(-5 * dt, Math.min(5 * dt, d));
-      if (Math.hypot(tg.x - m.x, tg.y - m.y) < 22) { hit(tg, 1.3); m.t = 0; }
+      m.a += Math.max(-4 * dt, Math.min(4 * dt, d));
+      if (Math.hypot(tg.x - m.x, tg.y - m.y) < 22) { hit(tg, .9); m.t = 0; }
     }
     m.x += Math.cos(m.a) * 680 * dt; m.y += Math.sin(m.a) * 680 * dt;
     m.i = near(m.x, m.y, m.i); m.z += (T.H[m.i] - m.z) * Math.min(1, 10 * dt);
@@ -831,7 +832,10 @@ function render3D(v, t, dt) {
   for (const c of v.c) {
     if (!c[4]) continue;
     const g = W3.cars[c[0]], u = g.userData, fx = c[7] || 0; g.visible = true;
-    const i = u.i = near(c[1], c[2], u.i), lat = latOf(c[1], c[2], i), e = (Math.abs(lat) - TW / 2) / BW;
+    let i = near(c[1], c[2], u.i < T.N ? u.i : 0);
+    if (Math.hypot(c[1] - T.X[i], c[2] - T.Y[i]) > TW) i = nearAll(c[1], c[2]);
+    u.i = i;
+    const lat = latOf(c[1], c[2], i), e = (Math.abs(lat) - TW / 2) / BW;
     const surf = surfAt(c[1], c[2], i, lat);
     const roll = e > 0 ? -Math.sign(lat) * Math.min(.75, Math.atan(2 * BH * Math.min(1, e) / BW)) : 0;
     const pitch = Math.atan(slopeAt(i) * Math.cos(c[3] - T.A[i]));
@@ -1056,8 +1060,8 @@ function sndUpdate(v, dt) {
     let target = 0;
     if (me && me[4] && ['race', 'roundEnd'].includes(v.p) && SND.sfxOn) {
       if (SP && SP.me) { const sp = Math.hypot(me[1] - SP.me[0], me[2] - SP.me[1]) / Math.max(dt, .001); E.sp += (Math.min(700, sp) - E.sp) * Math.min(1, 6 * dt); }
-      target = .07;
-    } else if (v.p === 'count' && SND.sfxOn) { target = .04; E.sp *= .9; }
+      target = .035;
+    } else if (v.p === 'count' && SND.sfxOn) { target = .02; E.sp *= .9; }
     const f = 38 + E.sp * .16 + (me && me[7] & 8 ? 25 : 0);
     E.e1.frequency.setTargetAtTime(f, t, .05); E.e2.frequency.setTargetAtTime(f, t, .05);
     E.ef.frequency.setTargetAtTime(400 + E.sp * 2.2, t, .05);
