@@ -12,12 +12,12 @@
 <style>
 html,body{margin:0;height:100%;background:#16231a;color:#fff;font-family:-apple-system,system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:rgba(10,20,12,.8);overflow:auto}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:rgba(10,20,12,.72);overflow:auto}
 .box{width:min(92vw,420px);text-align:center;padding:12px 0}
-h1{font-size:34px;margin:0 0 4px;font-weight:900;font-style:italic;color:#ffd23f}
-p{margin:6px 0 14px;color:#cfe3d2;font-size:15px}
-button{font:inherit;font-weight:700;font-size:18px;border:0;border-radius:12px;padding:13px 18px;margin:5px 0;width:100%;background:#ffd23f;color:#1a1a1a}
-button.sec{background:#2e4a35;color:#fff}
+h1{font-size:36px;margin:0 0 4px;font-weight:900;font-style:italic;color:#ffd23f;text-shadow:0 3px 0 #b5361f,0 6px 14px rgba(0,0,0,.5)}
+p{margin:6px 0 14px;color:#e3f0e5;font-size:15px}
+button{font:inherit;font-weight:700;font-size:18px;border:0;border-radius:12px;padding:13px 18px;margin:5px 0;width:100%;background:#ffd23f;color:#1a1a1a;box-shadow:0 4px 0 #b58f12}
+button.sec{background:#2e4a35;color:#fff;box-shadow:0 4px 0 #1b2c20}
 button:disabled{opacity:.4}
 input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-transform:uppercase;width:100%;padding:11px;margin:5px 0;border-radius:12px;border:2px solid #2e4a35;background:#0f1a12;color:#fff;box-sizing:border-box}
 .row{display:flex;gap:8px}.row>*{flex:1}
@@ -26,14 +26,15 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 .slot{flex:1;padding:8px 0;border-radius:10px;background:#0f1a12;font-size:13px;border:3px solid #24382a;color:#8aa391}
 .slot b{display:block;font-size:15px}
 .err{color:#ff9a9a;min-height:20px;font-size:14px}
-#menuBtn{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:calc(env(safe-area-inset-left) + 6px);width:auto;padding:6px 12px;font-size:14px;background:rgba(0,0,0,.45);color:#fff;display:none;z-index:5}
+#menuBtn{position:fixed;top:calc(env(safe-area-inset-top) + 6px);left:calc(env(safe-area-inset-left) + 6px);width:auto;padding:6px 12px;font-size:14px;background:rgba(0,0,0,.45);color:#fff;box-shadow:none;display:none;z-index:5}
 #rot{display:none;z-index:10}
 @media (orientation:portrait){#rot.on{display:flex}}
 .hide{display:none!important}
 </style>
 </head>
 <body>
-<canvas id="cv"></canvas>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
 <button id="menuBtn">Menü</button>
 
 <div class="ov" id="scrMenu"><div class="box">
@@ -60,28 +61,36 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 
 <div class="ov" id="rot"><div class="box"><h1>Bitte quer halten</h1></div></div>
 
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 'use strict';
 //<sim>
 // ---------- Grundwerte ----------
-const VW = 900, VH = 506;          // gemeinsamer Bildausschnitt in Welt-Einheiten
 const TW = 150, STEP = 14;         // Streckenbreite, Abstand der Streckenpunkte
 const WIN = 5;                     // Punkte zum Sieg
 const PFX = 'cbhandy-';            // Präfix für die Verbindungs-ID
 const COLORS = ['#e63946', '#2f7de1', '#2bb34a', '#f4c430'];
+const SHADE = ['#8f1d27', '#1b4a8f', '#176b2b', '#a98510'];
 const NAMES = ['Rot', 'Blau', 'Grün', 'Gelb'];
 
-// Kamera: Neigung (90° wäre senkrecht von oben), Abstand, Zoom, Vorausblick
-const TILT = 55 * Math.PI / 180, CD = 900, ZOOM = .85, AHEAD = 60;
-const ST = Math.sin(TILT), CT = Math.cos(TILT);
-// Weltpunkt -> Bildpunkt im gemeinsamen Ausschnitt (Mitte = 0,0). h = Höhe über dem Boden.
+// Kamera: Blickwinkel, Abstand, Neigung (90° = senkrecht von oben), Vorausblick
+const FOV = 50, CDIST = 330, PITCH = 48 * Math.PI / 180, AHEAD = -10, ASPECT = 16 / 9;
+const TANV = Math.tan(FOV / 2 * Math.PI / 180);
+
+function camPose(cx, cy, ca) {
+  const h = CDIST * Math.cos(PITCH);
+  return [cx - Math.cos(ca) * h, CDIST * Math.sin(PITCH), cy - Math.sin(ca) * h];
+}
+// Weltpunkt (x, y am Boden, h Höhe) -> Bildkoordinaten -1..1 im gemeinsamen 16:9-Ausschnitt
 function mkProj(cx, cy, ca) {
-  const c = Math.cos(ca), s = Math.sin(ca);
+  const [px, py, pz] = camPose(cx, cy, ca);
+  let fx = cx - px, fy = -py, fz = cy - pz; const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+  let rx = -fz, rz = fx; const rl = Math.hypot(rx, rz); rx /= rl; rz /= rl;
+  const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
   return (x, y, h = 0) => {
-    const dx = x - cx, dy = y - cy, f = dx * c + dy * s, r = -dx * s + dy * c;
-    const z = f * CT + CD - h * ST, k = CD * ZOOM / z;
-    return [r * k, -(f * ST + h * CT) * k, z];
+    const vx = x - px, vy = h - py, vz = y - pz, z = vx * fx + vy * fy + vz * fz;
+    return [(vx * rx + vz * rz) / (z * TANV * ASPECT), (vx * ux + vy * uy + vz * uz) / (z * TANV), z];
   };
 }
 
@@ -119,6 +128,7 @@ const T = (() => {
   for (let i = 0; i < N; i++) { const p = (i - 1 + N) % N, q = (i + 1) % N; A[i] = Math.atan2(Y[q] - Y[p], X[q] - X[p]); }
   return { N, X, Y, A };
 })();
+const NX = T.A.map(a => -Math.sin(a)), NY = T.A.map(a => Math.cos(a));   // Normale nach rechts
 
 function near(x, y, i0) {
   let bi = i0, bd = 1e18;
@@ -132,20 +142,20 @@ function near(x, y, i0) {
 // ---------- Autos ----------
 function mkCar(slot, idx, off) {
   const a = T.A[idx];
-  return { s: slot, x: T.X[idx] - Math.sin(a) * off, y: T.Y[idx] + Math.cos(a) * off, a, vx: 0, vy: 0, i: idx, pr: 0, al: true, on: true };
+  return { s: slot, x: T.X[idx] + NX[idx] * off, y: T.Y[idx] + NY[idx] * off, a, vx: 0, vy: 0, i: idx, pr: 0, al: true, on: true };
 }
 
 function stepCar(c, st, mx, dt) {
   const sp = Math.hypot(c.vx, c.vy);
-  c.a += st * 3.1 * Math.min(1, sp / 160) * dt;
+  c.a += st * 3.1 * Math.min(1, sp / 150) * dt;
   const fx = Math.cos(c.a), fy = Math.sin(c.a);
   let f = c.vx * fx + c.vy * fy, l = -c.vx * fy + c.vy * fx;
   const r = near(c.x, c.y, c.i);
   let dl = r[0] - c.i; if (dl < -T.N / 2) dl += T.N; if (dl > T.N / 2) dl -= T.N;
   c.pr += dl; c.i = r[0];
-  c.on = r[1] < TW / 2;
-  const max = (c.on ? 430 : 190) * mx;
-  f += 380 * dt;
+  c.on = r[1] < TW / 2 + 6;
+  const max = (c.on ? 390 : 180) * mx;
+  f += 340 * dt;
   if (f > max) f += (max - f) * Math.min(1, 3 * dt);
   l *= Math.exp(-(c.on ? 7 : 4) * dt);
   c.vx = fx * f - fy * l; c.vy = fy * f + fx * l;
@@ -153,8 +163,8 @@ function stepCar(c, st, mx, dt) {
 }
 
 function botSteer(c, lane, wob) {
-  const j = (c.i + 9) % T.N, a = T.A[j];
-  const tx = T.X[j] - Math.sin(a) * lane, ty = T.Y[j] + Math.cos(a) * lane;
+  const j = (c.i + 9) % T.N;
+  const tx = T.X[j] + NX[j] * lane, ty = T.Y[j] + NY[j] * lane;
   let d = Math.atan2(ty - c.y, tx - c.x) - c.a + wob;
   d = Math.atan2(Math.sin(d), Math.cos(d));
   return Math.max(-1, Math.min(1, d * 2.2));
@@ -183,7 +193,8 @@ function startRound(idx) {
   for (let i = act.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [act[i], act[j]] = [act[j], act[i]]; }
   G.cars = act.map((s, k) => mkCar(s, idx, (k - (act.length - 1) / 2) * 34));
   G.n = G.cars.length; G.phase = 'count'; G.t = 2.6; G.msg = '';
-  G.cam.a = T.A[idx]; G.cam.x = T.X[idx] + Math.cos(G.cam.a) * AHEAD; G.cam.y = T.Y[idx] + Math.sin(G.cam.a) * AHEAD; G.lead = G.cars[0];
+  G.cam.a = T.A[idx]; G.cam.x = T.X[idx] + Math.cos(G.cam.a) * AHEAD; G.cam.y = T.Y[idx] + Math.sin(G.cam.a) * AHEAD;
+  G.lead = G.cars[0];
 }
 
 function inputOf(c) {
@@ -220,9 +231,11 @@ function update(dt) {
     G.grace -= dt;
     if (G.n >= 2 && G.grace <= 0) {
       const pj = mkProj(G.cam.x, G.cam.y, G.cam.a);
-      for (const c of G.cars) if (!c.al) continue; else { const q = pj(c.x, c.y); if (!(q[2] > 50 && Math.abs(q[0]) < VW / 2 + 14 && Math.abs(q[1]) < VH / 2 + 14)) {
-        c.al = false; G.flash = NAMES[c.s] + ' ist raus!'; G.ft = 1.3;
-      } }
+      for (const c of G.cars) {
+        if (!c.al) continue;
+        const q = pj(c.x, c.y, 6);
+        if (!(q[2] > 20 && Math.abs(q[0]) < 1.04 && Math.abs(q[1]) < 1.06)) { c.al = false; G.flash = NAMES[c.s] + ' ist raus!'; G.ft = 1.3; }
+      }
       const alive = G.cars.filter(c => c.al);
       if (alive.length <= 1) {
         const w = alive[0] || G.lead;
@@ -243,136 +256,226 @@ function update(dt) {
 }
 //</sim>
 
-// ---------- Ab hier: Browser (Zeichnen, Eingabe, Netzwerk) ----------
+// ---------- Ab hier: Browser ----------
 const $ = id => document.getElementById(id);
-const cv = $('cv'), ctx = cv.getContext('2d');
+const hud = $('hud'), ctx = hud.getContext('2d');
 let peer = null, conn = null, mySlot = -1, inGame = false, lastLobby = '';
 const R = { v: null, tgt: null };
 
-const NX = T.A.map(a => -Math.sin(a)), NY = T.A.map(a => Math.cos(a));
-const SHADE = ['#9e1f2a', '#1d4f97', '#1b7531', '#b08a12'];
-
+// Deko-Positionen (Bäume, Büsche, Steine) neben der Strecke
 const DECO = [];
 {
   const r = rng(7); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < T.N; i++) { x0 = Math.min(x0, T.X[i]); x1 = Math.max(x1, T.X[i]); y0 = Math.min(y0, T.Y[i]); y1 = Math.max(y1, T.Y[i]); }
-  for (let n = 0; n < 900 && DECO.length < 320; n++) {
-    const x = x0 - 500 + r() * (x1 - x0 + 1000), y = y0 - 400 + r() * (y1 - y0 + 800);
+  for (let n = 0; n < 4000 && DECO.length < 900; n++) {
+    const x = x0 - 900 + r() * (x1 - x0 + 1800), y = y0 - 900 + r() * (y1 - y0 + 1800);
     let md = 1e18;
     for (let j = 0; j < T.N; j += 2) { const dx = x - T.X[j], dy = y - T.Y[j]; md = Math.min(md, dx * dx + dy * dy); }
-    if (Math.sqrt(md) > TW / 2 + 45) DECO.push([x, y, 14 + r() * 20, r() < .75 ? 0 : 1]);
+    md = Math.sqrt(md);
+    if (md > TW / 2 + 55) DECO.push([x, y, 10 + r() * 14, r() < .12 ? 2 : r() < .3 ? 1 : 0, r()]);   // 0 Laubbaum, 1 Tanne, 2 Stein
   }
 }
 
-function resize() { const d = Math.min(2, devicePixelRatio || 1); cv.width = innerWidth * d; cv.height = innerHeight * d; }
-addEventListener('resize', resize); resize();
+// ---------- 3D-Szene ----------
+const W3 = {};
+function canvasTex(w, h, paint, rx, ry) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx || 1, ry || 1);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+function noise(g, w, h, n, cols, size) {
+  const r = rng(n);
+  for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; const s = size * (.4 + r()); g.fillRect(r() * w, r() * h, s, s); }
+}
+function ribbon(o1, o2, y, vLen) {
+  const pos = [], uv = [], idx = [];
+  for (let k = 0; k <= T.N; k++) {
+    const i = k % T.N;
+    pos.push(T.X[i] + NX[i] * o1, y, T.Y[i] + NY[i] * o1, T.X[i] + NX[i] * o2, y, T.Y[i] + NY[i] * o2);
+    uv.push(0, k * STEP / vLen, 1, k * STEP / vLen);
+  }
+  for (let k = 0; k < T.N; k++) { const a = 2 * k, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+
+function makeCar(i) {
+  const g = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color: COLORS[i], roughness: .35, metalness: .25 });
+  const dark = new THREE.MeshStandardMaterial({ color: SHADE[i], roughness: .6 });
+  const glass = new THREE.MeshStandardMaterial({ color: '#16202c', roughness: .1, metalness: .6 });
+  const black = new THREE.MeshStandardMaterial({ color: '#1a1a1a', roughness: .8 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+  add(box(31, 3, 17), dark, 0, 3.5, 0);
+  add(box(30, 5, 16), paint, 0, 7, 0);
+  add(box(14, 5, 13.5), glass, -2, 11.5, 0);
+  add(box(11, 1.2, 12.5), paint, -3, 14.4, 0);
+  add(box(3, 1, 16), paint, -14, 12, 0);
+  add(box(1.5, 3, 1.5), dark, -14, 10, 5); add(box(1.5, 3, 1.5), dark, -14, 10, -5);
+  const wheel = new THREE.CylinderGeometry(3.4, 3.4, 3.2, 14); wheel.rotateX(Math.PI / 2);
+  const hub = new THREE.MeshStandardMaterial({ color: '#c9ccd1', roughness: .3, metalness: .8 });
+  const hubG = new THREE.CylinderGeometry(1.6, 1.6, 3.4, 10); hubG.rotateX(Math.PI / 2);
+  for (const [wx, wz] of [[9.5, 8.3], [9.5, -8.3], [-9.5, 8.3], [-9.5, -8.3]]) { add(wheel, black, wx, 3.4, wz); add(hubG, hub, wx, 3.4, wz); }
+  const lamp = new THREE.MeshStandardMaterial({ color: '#fff8d0', emissive: '#fff2a0', emissiveIntensity: 1.2 });
+  const tail = new THREE.MeshStandardMaterial({ color: '#ff3b30', emissive: '#ff2010', emissiveIntensity: .9 });
+  add(box(1, 1.8, 3.5), lamp, 15.2, 7.5, 5); add(box(1, 1.8, 3.5), lamp, 15.2, 7.5, -5);
+  add(box(1, 1.5, 3.5), tail, -15.2, 7.5, 5); add(box(1, 1.5, 3.5), tail, -15.2, 7.5, -5);
+  add(box(10, .3, 2.5), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .5 }), 6, 9.6, 0);   // Rennstreifen
+  // Markierung für das eigene Auto
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(4, 8, 4), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  arrow.rotation.x = Math.PI; arrow.position.set(0, 30, 0); g.add(arrow); g.userData.arrow = arrow;
+  return g;
+}
+
+function init3D() {
+  const ren = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, powerPreference: 'high-performance' });
+  ren.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+  ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#9ed3f2');
+  scene.fog = new THREE.Fog('#9ed3f2', 700, 1500);
+  const cam = new THREE.PerspectiveCamera(FOV, ASPECT, 5, 2500);
+  scene.add(new THREE.HemisphereLight('#e6f4ff', '#3d6b2f', 1.4));
+  const sun = new THREE.DirectionalLight('#fff1dc', 2.6);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 10, far: 1600 });
+  sun.shadow.bias = -.0008; sun.shadow.normalBias = .6;
+  scene.add(sun, sun.target);
+
+  // Boden
+  const grass = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#5da846'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, 2600, ['#6bb653', '#529c3e', '#63ad4b', '#4b9238'], 4);
+  }, 120, 120);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(1550, 0, 1400); ground.receiveShadow = true; scene.add(ground);
+
+  // Randstreifen aus Sand/Kies, Asphalt, Curbs
+  const gravel = canvasTex(64, 256, (g, w, h) => { g.fillStyle = '#c8b48a'; g.fillRect(0, 0, w, h); noise(g, w, h, 900, ['#b29d72', '#d9c7a0', '#a38d64'], 3); });
+  const asphalt = canvasTex(256, 512, (g, w, h) => {
+    g.fillStyle = '#5b5e64'; g.fillRect(0, 0, w, h);
+    noise(g, w, h, 5000, ['#64676d', '#51545a', '#6c6f75', '#4a4d52'], 2.5);
+    g.fillStyle = '#f2f2ee'; g.fillRect(8, 0, 6, h); g.fillRect(w - 14, 0, 6, h);
+    g.fillRect(w / 2 - 3, 0, 6, h * .45);
+  });
+  const curb = canvasTex(32, 128, (g, w, h) => { g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#d63a32'; g.fillRect(0, 0, w, h / 2); });
+  const mat = (map, rough) => new THREE.MeshStandardMaterial({ map, roughness: rough, side: THREE.DoubleSide });
+  for (const [o1, o2, y, m, vl] of [
+    [-TW / 2 - 40, TW / 2 + 40, .2, mat(gravel, 1), 120],
+    [-TW / 2, TW / 2, .45, mat(asphalt, .85), 170],
+    [TW / 2, TW / 2 + 12, .7, mat(curb, .6), 48],
+    [-TW / 2 - 12, -TW / 2, .7, mat(curb, .6), 48]]) {
+    const r = new THREE.Mesh(ribbon(o1, o2, y, vl), m); r.receiveShadow = true; scene.add(r);
+  }
+  // Startlinie
+  const chk = canvasTex(32, 256, (g, w, h) => { for (let a = 0; a < 2; a++) for (let b = 0; b < 16; b++) { g.fillStyle = (a + b) % 2 ? '#fff' : '#111'; g.fillRect(a * 16, b * 16, 16, 16); } });
+  const start = new THREE.Mesh(new THREE.PlaneGeometry(16, TW), new THREE.MeshStandardMaterial({ map: chk, roughness: .7 }));
+  start.rotation.order = 'YXZ'; start.rotation.set(-Math.PI / 2, -T.A[0], 0); start.position.set(T.X[0], .8, T.Y[0]); start.receiveShadow = true;
+  scene.add(start);
+  // Start-Torbogen
+  const gateM = new THREE.MeshStandardMaterial({ color: '#e8e8e8', roughness: .5 });
+  const banner = canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#d6332b'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 900 44px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CIRCUIT BREAKERS', w / 2, h / 2 + 2); });
+  banner.wrapS = banner.wrapT = THREE.ClampToEdgeWrapping;
+  const gate = new THREE.Group();
+  for (const z of [-TW / 2 - 18, TW / 2 + 18]) { const p = new THREE.Mesh(box(5, 60, 5), gateM); p.position.set(0, 30, z); p.castShadow = true; gate.add(p); }
+  const bm = new THREE.Mesh(box(3, 16, TW + 41), [new THREE.MeshStandardMaterial({ map: banner }), new THREE.MeshStandardMaterial({ map: banner }), gateM, gateM, gateM, gateM]);
+  bm.position.set(0, 56, 0); bm.castShadow = true; gate.add(bm);
+  gate.rotation.y = -T.A[0]; gate.position.set(T.X[0], 0, T.Y[0]); scene.add(gate);
+
+  // Reifenstapel an der Außenseite enger Kurven
+  const tirePos = [];
+  for (let i = 0; i < T.N; i += 4) {
+    let d = T.A[(i + 6) % T.N] - T.A[(i - 6 + T.N) % T.N]; d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) > .32) { const o = -Math.sign(d) * (TW / 2 + 34); tirePos.push([T.X[i] + NX[i] * o, T.Y[i] + NY[i] * o]); }
+  }
+  const tireG = new THREE.CylinderGeometry(6, 6, 4.5, 14);
+  const tires = new THREE.InstancedMesh(tireG, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9 }), tirePos.length * 3);
+  const dm = new THREE.Object3D(); let ti = 0;
+  for (const [x, z] of tirePos) for (let h = 0; h < 3; h++) { dm.position.set(x, 2.3 + h * 4.6, z); dm.rotation.set(0, 0, 0); dm.updateMatrix(); tires.setMatrixAt(ti, dm.matrix); tires.setColorAt(ti++, new THREE.Color(h === 1 ? '#d8d8d8' : '#2a2a2a')); }
+  tires.castShadow = true; scene.add(tires);
+
+  // Bäume und Steine
+  const count = t => DECO.filter(d => d[3] === t).length;
+  const leafM = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9, flatShading: true });
+  const trunkM = new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 1 });
+  const trunkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(.7, 1, 1, 6), trunkM, count(0) + count(1));
+  const leafI = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), leafM, count(0));
+  const firI = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2.4, 7), leafM, count(1) * 2);
+  const rockI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: '#9a978e', roughness: .95, flatShading: true }), count(2));
+  let a = 0, b = 0, c = 0, e = 0; const col = new THREE.Color();
+  for (const [x, z, r, t, v] of DECO) {
+    if (t === 2) { dm.position.set(x, r * .25, z); dm.rotation.set(v * 3, v * 7, 0); dm.scale.set(r * .8, r * .5, r * .7); dm.updateMatrix(); rockI.setMatrixAt(e++, dm.matrix); continue; }
+    const th = t === 0 ? r * 1.1 : r * .8;
+    dm.rotation.set(0, v * 6, 0); dm.position.set(x, th / 2, z); dm.scale.set(r * .22, th, r * .22); dm.updateMatrix(); trunkI.setMatrixAt(a++, dm.matrix);
+    if (t === 0) {
+      dm.position.set(x, th + r * .7, z); dm.scale.set(r, r * .9, r); dm.updateMatrix(); leafI.setMatrixAt(b, dm.matrix);
+      leafI.setColorAt(b++, col.set(['#3f8f34', '#4d9c3a', '#5aa83f', '#357d2c'][v * 4 | 0]));
+    } else {
+      for (let k = 0; k < 2; k++) {
+        dm.position.set(x, th + r * (.9 + k * .9), z); dm.scale.set(r * (1 - k * .3), r * (1 - k * .25), r * (1 - k * .3)); dm.updateMatrix();
+        firI.setMatrixAt(c, dm.matrix); firI.setColorAt(c++, col.set(v < .5 ? '#2c6b3a' : '#336f35'));
+      }
+    }
+  }
+  for (const m of [trunkI, leafI, firI, rockI]) { m.castShadow = true; m.receiveShadow = true; scene.add(m); }
+
+  const cars = [0, 1, 2, 3].map(i => { const g = makeCar(i); g.visible = false; scene.add(g); return g; });
+  Object.assign(W3, { ren, scene, cam, sun, cars });
+}
+
+// ---------- Zeichnen ----------
+let VR = { x: 0, y: 0, w: 1, h: 1 };   // gemeinsamer 16:9-Ausschnitt in Bildschirm-Pixeln
+function resize() {
+  const d = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
+  hud.width = w * d; hud.height = h * d;
+  if (W3.ren) W3.ren.setSize(w, h, false);
+  const rw = Math.min(w, h * ASPECT), rh = rw / ASPECT;
+  VR = { x: (w - rw) / 2 * d, y: (h - rh) / 2 * d, w: rw * d, h: rh * d };
+  if (W3.cam) {   // Kamera so einstellen, dass der 16:9-Ausschnitt genau passt
+    W3.cam.aspect = w / h;
+    W3.cam.fov = 2 * Math.atan(TANV * h / rh) * 180 / Math.PI;
+    W3.cam.updateProjectionMatrix();
+  }
+}
+
+function render3D(v, t) {
+  const [cx, cy, ca] = v.cam, p = camPose(cx, cy, ca);
+  W3.cam.position.set(p[0], p[1], p[2]); W3.cam.lookAt(cx, 0, cy);
+  W3.sun.position.set(cx + 260, 620, cy + 180); W3.sun.target.position.set(cx, 0, cy); W3.sun.target.updateMatrixWorld();
+  W3.cars.forEach(g => g.visible = false);
+  for (const c of v.c) {
+    if (!c[4]) continue;
+    const g = W3.cars[c[0]]; g.visible = true;
+    g.position.set(c[1], .5, c[2]); g.rotation.y = -c[3];
+    const ar = g.userData.arrow; ar.visible = c[0] === mySlot && v.n > 1; ar.position.y = 30 + Math.sin(t * 5) * 2.5;
+  }
+  W3.ren.render(W3.scene, W3.cam);
+}
 
 function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
 function circ(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
-function poly(path, pts) { path.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) path.lineTo(pts[i][0], pts[i][1]); path.closePath(); }
-function fillPath(path, col) { ctx.fillStyle = col; ctx.fill(path); }
 
-function drawWorld(v) {
-  const [cx, cy, ca] = v.cam, pj = mkProj(cx, cy, ca), fc = Math.cos(ca), fs = Math.sin(ca);
-  const ep = (i, o) => pj(T.X[i] + NX[i] * o, T.Y[i] + NY[i] * o);
-  // sichtbare Streckenpunkte (nah genug und nicht hinter der Kamera)
-  const vis = new Uint8Array(T.N);
-  for (let i = 0; i < T.N; i++) {
-    const dx = T.X[i] - cx, dy = T.Y[i] - cy, f = dx * fc + dy * fs;
-    vis[i] = f > -450 && f < 1100 && dx * dx + dy * dy < 1300 * 1300 ? 1 : 0;
-  }
-  let j0 = vis.indexOf(0); if (j0 < 0) j0 = 0;
-  const runs = []; let cur = null;
-  for (let k = 1; k <= T.N; k++) {
-    const i = (j0 + k) % T.N;
-    if (vis[i]) { if (!cur) { cur = [(i - 1 + T.N) % T.N]; runs.push(cur); } cur.push(i); }
-    else if (cur) { cur.push(i); cur = null; }
-  }
-  const curbW = new Path2D(), road = new Path2D(), curbR = new Path2D(), dash = new Path2D(), chk = [new Path2D(), new Path2D()];
-  const o1 = TW / 2, o2 = TW / 2 + 11;
-  for (const run of runs) {
-    poly(curbW, run.map(i => ep(i, -o2)).concat(run.slice().reverse().map(i => ep(i, o2))));
-    poly(road, run.map(i => ep(i, -o1)).concat(run.slice().reverse().map(i => ep(i, o1))));
-    for (let k = 0; k < run.length - 1; k++) {
-      const i = run[k], n = run[k + 1];
-      if ((i >> 1) % 2) { poly(curbR, [ep(i, o1), ep(n, o1), ep(n, o2), ep(i, o2)]); poly(curbR, [ep(i, -o1), ep(n, -o1), ep(n, -o2), ep(i, -o2)]); }
-      if (i % 5 < 2) poly(dash, [ep(i, -2), ep(n, -2), ep(n, 2), ep(i, 2)]);
-    }
-  }
-  if (vis[0]) {   // Startlinie
-    const tx = Math.cos(T.A[0]), ty = Math.sin(T.A[0]), w = (a, o) => pj(T.X[0] + tx * a + NX[0] * o, T.Y[0] + ty * a + NY[0] * o);
-    for (let k = 0; k < 10; k++) for (let m = 0; m < 2; m++) {
-      const o = -TW / 2 + k * TW / 10, a = -8 + m * 8;
-      poly(chk[(k + m) % 2], [w(a, o), w(a + 8, o), w(a + 8, o + TW / 10), w(a, o + TW / 10)]);
-    }
-  }
-  fillPath(curbW, '#ece5d2'); fillPath(curbR, '#d6453d'); fillPath(road, '#56595f');
-  fillPath(dash, 'rgba(255,255,255,.55)'); fillPath(chk[0], '#111'); fillPath(chk[1], '#fff');
-
-  // Bäume, Steine und Autos nach Tiefe sortiert (hinten zuerst)
-  const items = [];
-  for (const d of DECO) {
-    const dx = d[0] - cx, dy = d[1] - cy, f = dx * fc + dy * fs;
-    if (f < -450 || f > 1100 || dx * dx + dy * dy > 1300 * 1300) continue;
-    const q = pj(d[0], d[1]); items.push([q[2], 0, d, q]);
-  }
-  for (const c of v.c) if (c[4]) { const q = pj(c[1], c[2]); items.push([q[2], 1, c, q]); }
-  items.sort((a, b) => b[0] - a[0]);
-  for (const [z, kind, d, q] of items) {
-    const k = CD * ZOOM / z;
-    if (kind === 0) {
-      if (d[3]) {
-        ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(q[0] + 3 * k, q[1] + 2 * k, d[2] * .65 * k, d[2] * .65 * k * ST, 0, 0, 7); ctx.fill();
-        const t = pj(d[0], d[1], d[2] * .35); ctx.fillStyle = '#8f8b80'; ctx.beginPath(); ctx.ellipse(t[0], t[1], d[2] * .6 * k, d[2] * .5 * k, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = '#aaa69a'; circ(t[0] - 3 * k, t[1] - 3 * k, d[2] * .3 * k);
-      } else {
-        ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(q[0] + 6 * k, q[1] + 3 * k, d[2] * k, d[2] * k * ST, 0, 0, 7); ctx.fill();
-        const t = pj(d[0], d[1], 12), u = pj(d[0], d[1], 30 + d[2]);
-        ctx.strokeStyle = '#5b4026'; ctx.lineWidth = 5 * k; ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(t[0], t[1]); ctx.stroke();
-        ctx.fillStyle = '#2d6b2a'; circ(u[0], u[1], d[2] * k);
-        ctx.fillStyle = '#3f8a37'; circ(u[0] - d[2] * .25 * k, u[1] - d[2] * .3 * k, d[2] * .55 * k);
-      }
-    } else {
-      const [sl, x, y, a] = d, c = Math.cos(a), s = Math.sin(a);
-      const P3 = (lx, ly, h) => pj(x + c * lx - s * ly, y + s * lx + c * ly, h);
-      const box = (x0, x1, y0, y1, h) => [P3(x0, y0, h), P3(x1, y0, h), P3(x1, y1, h), P3(x0, y1, h)];
-      const one = (pts, col) => { const p = new Path2D(); poly(p, pts); fillPath(p, col); };
-      if (sl === mySlot && v.n > 1) { ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3 * k; ctx.beginPath(); ctx.ellipse(q[0], q[1], 26 * k, 26 * k * ST, 0, 0, 7); ctx.stroke(); }
-      one(box(-14, 17, -7, 11, 0), 'rgba(0,0,0,.3)');                 // Schatten
-      for (const [wx, wy] of [[-11, -9], [6, -9], [-11, 9], [6, 9]]) one(box(wx, wx + 8, wy - 2, wy + 2, 3), '#111');
-      const lo = box(-15, 15, -8, 8, 3), hi = box(-15, 15, -8, 8, 10);
-      one(lo, SHADE[sl]);
-      for (let e = 0; e < 4; e++) { const n = (e + 1) % 4; one([lo[e], lo[n], hi[n], hi[e]], SHADE[sl]); }
-      one(hi, COLORS[sl]);
-      one(box(1, 8, -6, 6, 10.5), 'rgba(15,25,35,.85)');
-      one(box(-11, -1, -6, 6, 10.5), 'rgba(255,255,255,.35)');
-    }
-  }
-}
-
-function draw(v) {
-  const W = cv.width, H = cv.height, s = Math.min(W / VW, H / VH);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#4a9a40'; ctx.fillRect(0, 0, W, H);
-  ctx.setTransform(s, 0, 0, s, W / 2, H / 2);
-  ctx.lineJoin = ctx.lineCap = 'round';
-  drawWorld(v);
-
-  // Bereich außerhalb des gemeinsamen Bildes abdunkeln
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const rw = VW * s, rh = VH * s, rx = (W - rw) / 2, ry = (H - rh) / 2;
-  ctx.fillStyle = 'rgba(0,0,0,.5)';
+function drawHud(v) {
+  const W = hud.width, H = hud.height, { x: rx, y: ry, w: rw, h: rh } = VR, u = rh / 506;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(0,0,0,.45)';   // außerhalb des gemeinsamen Ausschnitts abdunkeln
   ctx.fillRect(0, 0, W, ry); ctx.fillRect(0, ry + rh, W, H - ry - rh); ctx.fillRect(0, ry, rx, rh); ctx.fillRect(rx + rw, ry, W - rx - rw, rh);
   if (v.p === 'menu' || v.p === 'lobby') return;
-
-  // Punkte oben
   const act = v.sl.map((t, i) => t ? i : -1).filter(i => i >= 0);
-  const u = s, gap = 150 * u, x0 = W / 2 - (act.length - 1) * gap / 2;
+  const gap = 150 * u, x0 = W / 2 - (act.length - 1) * gap / 2;
   act.forEach((i, k) => {
     const x = x0 + k * gap, y = ry + 22 * u;
-    ctx.fillStyle = 'rgba(0,0,0,.4)'; rr(x - 66 * u, y - 14 * u, 132 * u, 28 * u, 14 * u);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; rr(x - 66 * u, y - 14 * u, 132 * u, 28 * u, 14 * u);
     ctx.fillStyle = COLORS[i]; rr(x - 58 * u, y - 7 * u, 22 * u, 14 * u, 4 * u);
-    for (let p = 0; p < WIN; p++) { ctx.fillStyle = p < v.sc[i] ? COLORS[i] : 'rgba(255,255,255,.25)'; circ(x - 18 * u + p * 15 * u, y, 5 * u); }
+    for (let p = 0; p < WIN; p++) { ctx.fillStyle = p < v.sc[i] ? COLORS[i] : 'rgba(255,255,255,.3)'; circ(x - 18 * u + p * 15 * u, y, 5 * u); }
   });
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   const big = (t, y, size, col) => {
@@ -381,13 +484,12 @@ function draw(v) {
     ctx.fillStyle = col || '#fff'; ctx.fillText(t, W / 2, y);
   };
   if (v.p === 'count') {
-    big(String(Math.max(1, Math.ceil(v.tm))), H / 2 - 120 * u, 90, '#ffd23f');
+    big(String(Math.max(1, Math.ceil(v.tm))), ry + rh * .28, 90, '#ffd23f');
     big('Links / rechts tippen zum Lenken', ry + rh - 40 * u, 22);
   }
-  if (v.m) big(v.m, H / 2 - 110 * u, v.p === 'matchEnd' ? 56 : 46, v.p === 'matchEnd' ? '#ffd23f' : '#fff');
+  if (v.m) big(v.m, ry + rh * .3, v.p === 'matchEnd' ? 56 : 46, v.p === 'matchEnd' ? '#ffd23f' : '#fff');
   if (v.f) big(v.f, ry + 70 * u, 30, '#ff8a8a');
-  // Lenk-Hinweise
-  ctx.fillStyle = 'rgba(255,255,255,.18)';
+  ctx.fillStyle = 'rgba(255,255,255,.22)';
   for (const dir of [-1, 1]) {
     const cx = W / 2 + dir * (W / 2 - 60 * u), cy = ry + rh - 60 * u;
     ctx.beginPath(); ctx.moveTo(cx - dir * 22 * u, cy - 30 * u); ctx.lineTo(cx + dir * 22 * u, cy); ctx.lineTo(cx - dir * 22 * u, cy + 30 * u); ctx.fill();
@@ -429,7 +531,7 @@ function touches(e) {
   for (const t of e.touches) { if (t.clientX < innerWidth / 2) tL = 1; else tR = 1; }
   onInput();
 }
-for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) cv.addEventListener(ev, touches, { passive: false });
+for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) hud.addEventListener(ev, touches, { passive: false });
 addEventListener('keydown', e => { if (/Left|^a$/i.test(e.key)) keys.l = 1; if (/Right|^d$/i.test(e.key)) keys.r = 1; onInput(); });
 addEventListener('keyup', e => { if (/Left|^a$/i.test(e.key)) keys.l = 0; if (/Right|^d$/i.test(e.key)) keys.r = 0; onInput(); });
 setInterval(() => { if (G.mode === 'client' && conn && conn.open) conn.send({ t: 'i', v: G.myInp }); }, 250);
@@ -536,20 +638,25 @@ $('bLeave').onclick = () => leave();
 $('menuBtn').onclick = () => leave();
 
 // ---------- Hauptschleife ----------
-function idleCam() { const i = idle | 0; return [T.X[i], T.Y[i], T.A[(i + 10) % T.N]]; }
 let last = performance.now(), acc = 0, bt = 0, idle = 0;
+function idleCam() { const i = idle | 0; return [T.X[i], T.Y[i], T.A[(i + 10) % T.N]]; }
 function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
+  let v;
   if (G.mode === 'host' || G.mode === 'solo') {
     if (G.phase !== 'lobby') { acc += dt; while (acc >= 1 / 60) { update(1 / 60); acc -= 1 / 60; } }
-    const s = snap();
-    if (G.mode === 'host') { bt += dt; if (bt >= 1 / 30) { bt = 0; broadcast(s); } if (G.phase === 'lobby') renderLobby(s); }
-    if (G.phase === 'lobby') { idle = (idle + dt * 12) % T.N; s.cam = idleCam(); }
-    draw(s);
-  } else if (G.mode === 'client' && R.v) { smooth(dt); draw(R.v); }
-  else { idle = (idle + dt * 12) % T.N; draw({ p: 'menu', cam: idleCam(), c: [], sc: [0, 0, 0, 0], sl: [0, 0, 0, 0], n: 0 }); }
+    v = snap();
+    if (G.mode === 'host') { bt += dt; if (bt >= 1 / 30) { bt = 0; broadcast(v); } if (G.phase === 'lobby') renderLobby(v); }
+    if (G.phase === 'lobby') { idle = (idle + dt * 10) % T.N; v.cam = idleCam(); }
+  } else if (G.mode === 'client' && R.v) { smooth(dt); v = R.v; }
+  else { idle = (idle + dt * 10) % T.N; v = { p: 'menu', cam: idleCam(), c: [], sc: [0, 0, 0, 0], sl: [0, 0, 0, 0], n: 0 }; }
+  render3D(v, now / 1000); drawHud(v);
   requestAnimationFrame(frame);
 }
+try {
+  init3D();
+} catch (e) { $('err').textContent = '3D-Grafik konnte nicht starten: ' + e.message; }
+addEventListener('resize', resize); resize();
 requestAnimationFrame(frame);
 </script>
 </body>
