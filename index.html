@@ -45,6 +45,7 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 @media (max-height:430px){.code{font-size:36px}#lobTitle{margin:0}h1{font-size:30px}#scrMenu p{margin:2px 0 6px}#scrMenu button,#scrMenu input{padding-top:9px;padding-bottom:9px;margin:3px 0}}
 .tip{font-size:13px;color:#ffd23f;margin:8px 0 0}
 #opts button{font-size:14px;padding:9px 6px}
+#inCode{letter-spacing:4px}#inName{letter-spacing:0;font-size:18px;text-transform:none}
 .hide{display:none!important}
 </style>
 </head>
@@ -57,7 +58,8 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 <h1>Looprush</h1>
 <p>Achterbahn-Rennen für bis zu 8 Handys und Tablets. Wer aus dem Bild fällt, ist raus.</p>
 <button id="bHost">Spiel erstellen</button>
-<div class="row"><input id="inCode" maxlength="4" placeholder="CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button id="bJoin" class="sec">Beitreten</button></div>
+<input id="inName" maxlength="12" placeholder="Dein Name" autocomplete="nickname" autocorrect="off" spellcheck="false">
+<div class="row"><input id="inCode" maxlength="7" placeholder="ABC-DEF" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button id="bJoin" class="sec">Beitreten</button></div>
 <button id="bSolo" class="sec">Üben gegen Bots</button>
 <div class="row" id="opts"><button class="sec" id="bGfx">Grafik: Automatisch</button><button class="sec" id="bMus">Musik: An</button><button class="sec" id="bSfx">Sound: An</button></div>
 <p id="iosTip" class="hide tip">Tipp für Vollbild: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“ und das Spiel von dort starten.</p>
@@ -70,6 +72,7 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 <div class="slots" id="slots"></div>
 <p id="lobInfo"></p>
 <div id="hostBtns">
+<div class="row"><button class="sec" id="bShare">Einladung teilen</button><button class="sec" id="bAsk">Beitritt bestätigen: An</button></div>
 <button class="sec" id="bTrack">Strecke wählen</button>
 <div class="row"><button class="sec" id="bAddBot">+ Bot</button><button class="sec" id="bDelBot">− Bot</button></div>
 <button id="bStart">Start</button>
@@ -81,6 +84,12 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 <div class="ov hide" id="scrTrack"><div class="box wide">
 <div class="head"><h2>Strecke wählen</h2><span id="botSel" class="bots"><button class="sec" id="bBm">−</button><b id="botN">3 Bots</b><button class="sec" id="bBp">+</button></span><button class="sec" id="bTrBack">Zurück</button></div>
 <div class="grid" id="tracks"></div>
+</div></div>
+
+<div class="ov hide" id="scrAsk" style="z-index:20"><div class="box">
+<h2 id="askTxt">Jemand möchte mitspielen</h2>
+<p>Nur zulassen, wenn du die Person eingeladen hast.</p>
+<div class="row"><button id="bYes">Zulassen</button><button class="sec" id="bNo">Ablehnen</button></div>
 </div></div>
 
 <div class="ov" id="rot"><div class="box"><h1>Bitte quer halten</h1></div></div>
@@ -95,12 +104,15 @@ const TW = 140, STEP = 14;          // Fahrbahnbreite, Abstand der Streckenpunkt
 const BW = 28, BH = 22;             // Steilwand an beiden Seiten: Breite, Höhe
 const GRAV = 900;
 const WIN = 5;                      // Punkte zum Sieg
-const PFX = 'looprush-';             // Präfix für die Verbindungs-ID
+const PFX = 'looprush-';
+// Online-Ausweichweg: Adresse des Cloudflare-Workers, der TURN-Zugangsdaten ausgibt (leer = nur Direktverbindung)
+const TURN_URL = '';             // Präfix für die Verbindungs-ID
 const MAXP = 8;
 const COLORS = ['#e8322e', '#2f7de1', '#2fb24a', '#ffc21f', '#8e4bff', '#ff7a1a', '#14c4c4', '#ff5fb0'];
 const SHADE = ['#8f1d1b', '#1b4a8f', '#176b2b', '#a87a05', '#4f2299', '#a8460a', '#0b7a7a', '#a8336e'];
 const NAMES = ['Rot', 'Blau', 'Grün', 'Gelb', 'Lila', 'Orange', 'Türkis', 'Pink'];
 const Z8 = () => Array(MAXP).fill(0);
+const pname = i => (G.slots[i] && G.slots[i].name) || NAMES[i];
 const ITEMS = ['', 'Turbo', 'Öl', 'Mini', 'Rakete'];
 
 // Kamera: Blickwinkel, Abstand, Neigung (90° = senkrecht von oben), Vorausblick
@@ -424,15 +436,15 @@ function update(dt) {
       for (const c of G.cars) {
         if (!c.al) continue;
         const q = pj(c.x, c.y, T.H[c.i] + 6);
-        if (!(q[2] > 20 && Math.abs(q[0]) < 1.04 && Math.abs(q[1]) < 1.06)) { c.al = false; G.flash = NAMES[c.s] + ' ist raus!'; G.ft = 1.3; }
+        if (!(q[2] > 20 && Math.abs(q[0]) < 1.04 && Math.abs(q[1]) < 1.06)) { c.al = false; G.flash = pname(c.s) + ' ist raus!'; G.ft = 1.3; }
       }
       const alive = G.cars.filter(c => c.al);
       if (alive.length <= 1) {
         const w = alive[0] || G.lead;
         if (w) {
           G.sc[w.s]++; G.lastIdx = w.i; G.ft = 0;
-          if (G.sc[w.s] >= WIN) { G.phase = 'matchEnd'; G.t = 4.5; G.msg = NAMES[w.s] + ' gewinnt das Spiel!'; }
-          else { G.phase = 'roundEnd'; G.t = 2.2; G.msg = NAMES[w.s] + ' holt den Punkt'; }
+          if (G.sc[w.s] >= WIN) { G.phase = 'matchEnd'; G.t = 4.5; G.msg = pname(w.s) + ' gewinnt das Spiel!'; }
+          else { G.phase = 'roundEnd'; G.t = 2.2; G.msg = pname(w.s) + ' holt den Punkt'; }
         }
       }
     }
@@ -872,6 +884,8 @@ function drawIcon(it, x, y, s) {
   ctx.restore();
 }
 
+const LBL = new THREE.Vector3();
+const shortName = (n, k) => { n = String(n || ''); return n.length > k ? n.slice(0, k - 1) + '…' : n; };
 function drawHud(v) {
   const W = hud.width, H = hud.height, { x: rx, y: ry, w: rw, h: rh } = VR, u = rh / 506;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -885,6 +899,11 @@ function drawHud(v) {
     ctx.fillStyle = 'rgba(0,0,0,.45)'; rr(x - 66 * u * s2, y - 14 * u, 132 * u * s2, 28 * u, 14 * u);
     ctx.fillStyle = COLORS[i]; rr(x - 58 * u * s2, y - 7 * u, 20 * u * s2, 14 * u, 4 * u);
     for (let p = 0; p < WIN; p++) { ctx.fillStyle = p < v.sc[i] ? COLORS[i] : 'rgba(255,255,255,.3)'; circ(x + (-18 + p * 15) * u * s2, y, 5 * u * Math.max(.75, s2)); }
+    if (v.nm && v.n > 1) {   // Name unter der Punkteanzeige
+      ctx.font = `700 ${11 * u}px -apple-system,system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.lineWidth = 3 * u; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineJoin = 'round';
+      const t = shortName(v.nm[i], s2 < .8 ? 7 : 12); ctx.strokeText(t, x, y + 16 * u); ctx.fillStyle = '#fff'; ctx.fillText(t, x, y + 16 * u);
+    }
   });
   void q;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -893,6 +912,20 @@ function drawHud(v) {
     ctx.lineWidth = size * u * .18; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(t, W / 2, y);
     ctx.fillStyle = col || '#fff'; ctx.fillText(t, W / 2, y);
   };
+  // Namensschilder über den Autos
+  if (v.nm && v.n > 1 && W3.cam) {
+    ctx.font = `800 ${13 * u}px -apple-system,system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 4 * u; ctx.strokeStyle = 'rgba(0,0,0,.75)';
+    for (const c of v.c) {
+      if (!c[4]) continue;
+      LBL.set(c[1], c[5] + 26, c[2]).project(W3.cam);
+      if (LBL.z > 1) continue;
+      const sx = (LBL.x + 1) / 2 * W, sy = (1 - LBL.y) / 2 * H - (c[0] === mySlot ? 16 * u : 0);
+      const t = c[0] === mySlot ? 'Du' : shortName(v.nm[c[0]], 10);
+      ctx.strokeText(t, sx, sy); ctx.fillStyle = COLORS[c[0]]; ctx.fillText(t, sx, sy);
+    }
+    ctx.textBaseline = 'middle';
+  }
   if (v.p === 'count') {
     big(String(Math.max(1, Math.ceil(v.tm))), ry + rh * .3, 90, '#ffd23f');
     big(TRACKS[v.tr].name, ry + 72 * u, 30, '#fff');
@@ -917,7 +950,7 @@ function drawHud(v) {
 
 function snap() {
   return { t: 's', p: G.phase, tm: Math.round(G.t * 100) / 100, m: G.msg, f: G.ft > 0 ? G.flash : '', sc: G.sc, n: G.n, tr: G.track,
-    sl: G.slots.map(s => s ? (s.type === 'bot' ? 2 : 1) : 0),
+    sl: G.slots.map(s => s ? (s.type === 'bot' ? 2 : 1) : 0), nm: G.slots.map((s2, i) => s2 ? pname(i) : ''),
     cam: [Math.round(G.cam.x), Math.round(G.cam.y), Math.round(G.cam.a * 1000) / 1000, Math.round(G.cam.h * 10) / 10, Math.round(G.cam.d)],
     c: G.cars.map(c => [c.s, Math.round(c.x), Math.round(c.y), Math.round(c.a * 100) / 100, c.al ? 1 : 0, Math.round(c.z * 10) / 10, c.item,
       (c.boost > 0 ? 1 : 0) | (c.spin > 0 ? 2 : 0) | (c.small > 0 ? 4 : 0) | (c.air ? 8 : 0)]),
@@ -928,7 +961,7 @@ function snap() {
 
 function smooth(dt) {
   const v = R.v, t = R.tgt, k = 1 - Math.exp(-18 * dt);
-  Object.assign(v, { p: t.p, tm: t.tm, m: t.m, f: t.f, sc: t.sc, sl: t.sl, n: t.n, tr: t.tr, bx: t.bx, oil: t.oil, ms: t.ms });
+  Object.assign(v, { nm: t.nm, p: t.p, tm: t.tm, m: t.m, f: t.f, sc: t.sc, sl: t.sl, n: t.n, tr: t.tr, bx: t.bx, oil: t.oil, ms: t.ms });
   if (Math.hypot(t.cam[0] - v.cam[0], t.cam[1] - v.cam[1]) > 400) v.cam = t.cam.slice();
   v.cam[0] += (t.cam[0] - v.cam[0]) * k; v.cam[1] += (t.cam[1] - v.cam[1]) * k; v.cam[3] += (t.cam[3] - v.cam[3]) * k; v.cam[4] += ((t.cam[4] || CMIN) - (v.cam[4] || CMIN)) * k;
   { let da = t.cam[2] - v.cam[2]; da = Math.atan2(Math.sin(da), Math.cos(da)); v.cam[2] += da * k; }
@@ -1099,6 +1132,7 @@ function enterGame() {
 }
 function exitGame() { inGame = false; $('menuBtn').style.display = 'none'; $('rot').classList.remove('on'); try { wake && wake.release(); } catch (e) {} }
 function leave(msg) {
+  askQ.length = 0; $('scrAsk').classList.add('hide'); roomCode = '';
   const p = peer; peer = null; conn = null;
   G.mode = null; G.phase = 'menu'; G.slots = Array(MAXP).fill(null); G.cars = []; G.n = 0; G.oils = []; G.ms = [];
   R.v = R.tgt = null; mySlot = -1; lastLobby = ''; lastSent = null;
@@ -1140,59 +1174,125 @@ function pickTrack(i) {
 }
 
 function renderLobby(s) {
-  const key = JSON.stringify(s.sl) + mySlot + s.tr;
+  const key = JSON.stringify(s.sl) + JSON.stringify(s.nm) + mySlot + s.tr;
   if (key === lastLobby) return; lastLobby = key;
   $('slots').innerHTML = s.sl.map((t, i) => {
-    const who = t === 2 ? 'Bot' : t === 1 ? (i === mySlot ? 'Du' : 'Spieler') : 'frei';
+    const nm = t === 1 ? esc((s.nm && s.nm[i]) || NAMES[i]) + (i === mySlot ? ' (du)' : '') : t === 2 ? 'Bot' : 'frei';
     const st = t ? `border-color:${COLORS[i]};color:#fff` : '';
-    return `<div class="slot" style="${st}"><b>${NAMES[i]}</b>${who}</div>`;
+    return `<div class="slot" style="${st}"><b>${NAMES[i]}</b>${nm}</div>`;
   }).join('');
   $('bTrack').textContent = 'Strecke: ' + TRACKS[s.tr].name + ' (ändern)';
   if (G.mode === 'host') $('bStart').disabled = s.sl.filter(Boolean).length < 2;
-  else $('lobInfo').textContent = 'Verbunden. Strecke: ' + TRACKS[s.tr].name + '. Warte auf den Start …';
+  else $('lobInfo').textContent = 'Du bist drin. Strecke: ' + TRACKS[s.tr].name + '. Warte auf den Start …';
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// Raumcode: 6 Buchstaben ohne I, L, O (gut 148 Millionen Möglichkeiten), angezeigt als ABC-DEF
+const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+function genCode() {
+  const r = new Uint32Array(6); crypto.getRandomValues(r);
+  return [...r].map(x => CODE_ABC[x % CODE_ABC.length]).join('');
+}
+const fmtCode = c => c.slice(0, 3) + '-' + c.slice(3);
+const cleanCode = t => String(t).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
+function myName() { const n = $('inName').value.trim().slice(0, 12); try { localStorage.setItem('lrname', n); } catch (e) {} return n; }
+let roomCode = '', askJoin = true;
+try { askJoin = localStorage.getItem('lrask') !== '0'; } catch (e) {}
+
+// STUN/TURN-Server holen (TURN nur, wenn ein Worker eingetragen ist)
+async function iceServers() {
+  const base = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  if (!TURN_URL) return base;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(TURN_URL, { signal: ctl.signal });
+    const j = await r.json();
+    if (Array.isArray(j.iceServers)) return j.iceServers;
+  } catch (e) {}
+  return base;
+}
+async function newPeer(id) {
+  const cfg = { debug: 0, config: { iceServers: await iceServers() } };
+  const p = id ? new Peer(id, cfg) : new Peer(cfg);
+  p.on('disconnected', () => { try { if (!p.destroyed) p.reconnect(); } catch (e) {} });   // Verbindung zum Vermittler kurz weg
+  return p;
 }
 
-function genCode() { const L = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let s = ''; for (let i = 0; i < 4; i++) s += L[Math.random() * L.length | 0]; return s; }
-
 // ---------- Host ----------
-function host() {
-  G.mode = 'host'; G.phase = 'lobby'; G.slots = Array(MAXP).fill(null); G.slots[0] = { type: 'me' }; G.sc = Z8(); mySlot = 0;
+const askQ = [];
+function showAsk() {
+  if (!askQ.length) { $('scrAsk').classList.add('hide'); return; }
+  $('askTxt').textContent = '„' + askQ[0].name + '“ möchte mitspielen';
+  $('scrAsk').classList.remove('hide');
+}
+function answerAsk(yes) { const q = askQ.shift(); if (q) q.done(yes); showAsk(); }
+async function host() {
+  G.mode = 'host'; G.phase = 'lobby'; G.slots = Array(MAXP).fill(null); G.slots[0] = { type: 'me', name: myName() }; G.sc = Z8(); mySlot = 0;
   setTrack(G.track || 0);
   show('scrLobby'); $('hostBtns').classList.remove('hide'); $('lobTitle').textContent = 'Raumcode';
-  $('lobCode').textContent = '····'; $('lobErr').textContent = '';
+  $('lobCode').textContent = '···-···'; $('lobErr').textContent = ''; $('bAsk').textContent = 'Beitritt bestätigen: ' + (askJoin ? 'An' : 'Aus');
   $('lobInfo').textContent = 'Verbinde …';
   const code = genCode();
-  peer = new Peer(PFX + code, { debug: 0 });
-  peer.on('open', () => { $('lobCode').textContent = code; $('lobInfo').textContent = 'Die anderen iPhones tippen diesen Code bei „Beitreten“ ein. Alle im selben WLAN.'; });
+  const p = await newPeer(PFX + code); if (G.mode !== 'host') { p.destroy(); return; }
+  peer = p;
+  peer.on('open', () => { roomCode = code; $('lobCode').textContent = fmtCode(code); $('lobInfo').textContent = 'Schick den Mitspielern die Einladung oder sag ihnen den Code. Klappt im selben WLAN und übers Internet.'; });
   peer.on('error', e => {
-    if (e.type === 'unavailable-id') { const p = peer; peer = null; try { p.destroy(); } catch (x) {} host(); }
+    if (e.type === 'unavailable-id') { const q = peer; peer = null; try { q.destroy(); } catch (x) {} host(); }
     else if (G.phase === 'lobby') $('lobErr').textContent = 'Fehler: ' + e.type + ' (Internet für den Verbindungsaufbau nötig)';
   });
   peer.on('connection', c => {
-    c.on('open', () => {
-      const i = G.phase === 'lobby' ? G.slots.findIndex(s => !s) : -1;
-      if (i < 0) { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); return; }
-      const slot = { type: 'net', conn: c, inp: 0, use: false };
+    let slot = null, asked = false;
+    const reject = why => { try { c.send({ t: 'no', why }); } catch (e) {} setTimeout(() => c.close(), 400); };
+    const admit = name => {
+      const i = G.phase === 'lobby' ? G.slots.findIndex(s2 => !s2) : -1;
+      if (i < 0) return reject('full');
+      slot = { type: 'net', conn: c, inp: 0, use: false, name };
       G.slots[i] = slot; c.send({ t: 'hi', s: i });
-      c.on('data', d => { if (!d) return; if (d.t === 'i') slot.inp = Math.max(-1, Math.min(1, +d.v || 0)); if (d.t === 'u') slot.use = true; });
-      c.on('close', () => { if (G.slots[i] === slot) { G.slots[i] = null; G.flash = NAMES[i] + ' hat das Spiel verlassen'; G.ft = 2; } });
+      c.on('close', () => { if (G.slots[i] === slot) { G.slots[i] = null; G.flash = name + ' hat das Spiel verlassen'; G.ft = 2; } });
+    };
+    c.on('data', d => {
+      if (!d) return;
+      if (d.t === 'join' && !asked) {
+        asked = true;
+        const name = String(d.name || '').replace(/[<>]/g, '').trim().slice(0, 12) || 'Gast';
+        if (G.phase !== 'lobby' || !G.slots.some(s2 => !s2)) return reject('full');
+        if (!askJoin) return admit(name);
+        const q = { name, done: yes => yes ? admit(name) : reject('denied') };
+        askQ.push(q); showAsk();
+        setTimeout(() => { const k = askQ.indexOf(q); if (k >= 0) { askQ.splice(k, 1); showAsk(); reject('timeout'); } }, 60000);
+        c.on('close', () => { const k = askQ.indexOf(q); if (k >= 0) { askQ.splice(k, 1); showAsk(); } });
+      }
+      if (!slot) return;
+      if (d.t === 'i') slot.inp = Math.max(-1, Math.min(1, +d.v || 0));
+      if (d.t === 'u') slot.use = true;
     });
   });
 }
 function broadcast(s) { for (const sl of G.slots) if (sl && sl.type === 'net' && sl.conn.open) { try { sl.conn.send(s); } catch (e) {} } }
+function inviteLink() { return location.origin + location.pathname + '#' + roomCode; }
+async function shareInvite() {
+  if (!roomCode) return;
+  const url = inviteLink(), text = 'Komm zu Looprush! Code: ' + fmtCode(roomCode);
+  try { if (navigator.share) { await navigator.share({ title: 'Looprush', text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text + ' ' + url); $('lobErr').textContent = 'Einladung kopiert – jetzt in eine Nachricht einfügen.'; }
+  catch (e) { $('lobErr').textContent = 'Link: ' + url; }
+}
 
 // ---------- Mitspieler ----------
-function join() {
-  const code = $('inCode').value.trim().toUpperCase();
-  if (code.length !== 4) { $('err').textContent = 'Bitte den 4-stelligen Code eingeben.'; return; }
+async function join() {
+  const code = cleanCode($('inCode').value);
+  if (code.length !== 6) { $('err').textContent = 'Bitte den 6-stelligen Code eingeben (z. B. ABC-DEF).'; return; }
+  const name = myName();
+  if (!name) { $('err').textContent = 'Bitte gib zuerst deinen Namen ein.'; $('inName').focus(); return; }
   $('inCode').blur();
   G.mode = 'client'; show('scrLobby'); $('hostBtns').classList.add('hide');
-  $('lobTitle').textContent = 'Beitreten zu'; $('lobCode').textContent = code; $('lobErr').textContent = '';
+  $('lobTitle').textContent = 'Beitreten zu'; $('lobCode').textContent = fmtCode(code); $('lobErr').textContent = '';
   $('lobInfo').textContent = 'Verbinde …'; $('slots').innerHTML = '';
-  peer = new Peer({ debug: 0 });
+  const p = await newPeer(); if (G.mode !== 'client') { p.destroy(); return; }
+  peer = p;
   peer.on('open', () => {
     conn = peer.connect(PFX + code, { serialization: 'json' });
-    conn.on('open', () => { $('lobInfo').textContent = 'Verbunden. Warte auf den Start …'; });
+    conn.on('open', () => { conn.send({ t: 'join', name }); $('lobInfo').textContent = 'Verbunden. Warte, bis der Host dich reinlässt …'; });
     conn.on('data', onData);
     conn.on('close', () => { if (G.mode === 'client') leave('Verbindung zum Host getrennt.'); });
   });
@@ -1200,13 +1300,14 @@ function join() {
     if (G.mode !== 'client') return;
     leave(e.type === 'peer-unavailable' ? 'Kein Spiel mit diesem Code gefunden.' : 'Verbindungsfehler: ' + e.type);
   });
-  setTimeout(() => { if (G.mode === 'client' && !(conn && conn.open)) leave('Verbindung klappt nicht. Sind beide im selben WLAN?'); }, 15000);
+  setTimeout(() => { if (G.mode === 'client' && !(conn && conn.open)) leave('Verbindung klappt nicht. Code richtig? Läuft das Spiel beim Host noch?'); }, 20000);
 }
 function onData(d) {
   if (!d) return;
   if (d.t === 'hi') { mySlot = d.s; lastLobby = ''; }
-  else if (d.t === 'full') leave('Das Spiel ist voll oder läuft schon.');
+  else if (d.t === 'no') leave(d.why === 'denied' ? 'Der Host hat den Beitritt abgelehnt.' : d.why === 'timeout' ? 'Der Host hat nicht reagiert.' : 'Das Spiel ist voll oder läuft schon.');
   else if (d.t === 's') {
+    if (mySlot < 0) return;
     R.tgt = d; if (!R.v) R.v = JSON.parse(JSON.stringify(d));
     if (d.p === 'lobby') { if (inGame) { exitGame(); show('scrLobby'); lastLobby = ''; } renderLobby(d); }
     else if (!inGame) enterGame();
@@ -1217,6 +1318,13 @@ function onData(d) {
 $('bHost').onclick = () => { $('err').textContent = ''; goFull(); host(); };
 $('bJoin').onclick = () => { $('err').textContent = ''; goFull(); join(); };
 $('inCode').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+$('inCode').addEventListener('input', () => { const c = cleanCode($('inCode').value); $('inCode').value = c.length > 3 ? fmtCode(c) : c; });
+try { $('inName').value = localStorage.getItem('lrname') || ''; } catch (e) {}
+$('bShare').onclick = shareInvite;
+$('bAsk').onclick = () => { askJoin = !askJoin; try { localStorage.setItem('lrask', askJoin ? '1' : '0'); } catch (e) {} $('bAsk').textContent = 'Beitritt bestätigen: ' + (askJoin ? 'An' : 'Aus'); };
+$('bYes').onclick = () => answerAsk(true); $('bNo').onclick = () => answerAsk(false);
+// Einladungslink: Code aus der Adresse übernehmen
+{ const c = cleanCode(location.hash.slice(1)); if (c.length === 6) { $('inCode').value = fmtCode(c); $('err').textContent = 'Du wurdest eingeladen! Namen eingeben und auf „Beitreten“ tippen.'; history.replaceState(null, '', location.pathname); } }
 $('bSolo').onclick = () => { $('err').textContent = ''; goFull(); openPicker('solo'); };
 $('bGfx').onclick = () => { const o = ['auto', '2', '1', '0']; setGfx(o[(o.indexOf(String(QL)) + 1) % o.length]); };
 $('bGfx').textContent = 'Grafik: ' + QNAMES[QL];
