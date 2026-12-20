@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Circuit Breakers Handy</title>
+<title>Looprush</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Circuit Breakers">
+<meta name="apple-mobile-web-app-title" content="Looprush">
 <meta name="theme-color" content="#1a1530">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
@@ -54,7 +54,7 @@ input{font:inherit;font-size:22px;text-align:center;letter-spacing:6px;text-tran
 <button id="menuBtn">Menü</button>
 
 <div class="ov" id="scrMenu"><div class="box">
-<h1>Circuit Breakers</h1>
+<h1>Looprush</h1>
 <p>Achterbahn-Rennen für bis zu 8 Handys und Tablets. Wer aus dem Bild fällt, ist raus.</p>
 <button id="bHost">Spiel erstellen</button>
 <div class="row"><input id="inCode" maxlength="4" placeholder="CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"><button id="bJoin" class="sec">Beitreten</button></div>
@@ -95,7 +95,7 @@ const TW = 140, STEP = 14;          // Fahrbahnbreite, Abstand der Streckenpunkt
 const BW = 28, BH = 22;             // Steilwand an beiden Seiten: Breite, Höhe
 const GRAV = 900;
 const WIN = 5;                      // Punkte zum Sieg
-const PFX = 'cbhandy-';             // Präfix für die Verbindungs-ID
+const PFX = 'looprush-';             // Präfix für die Verbindungs-ID
 const MAXP = 8;
 const COLORS = ['#e8322e', '#2f7de1', '#2fb24a', '#ffc21f', '#8e4bff', '#ff7a1a', '#14c4c4', '#ff5fb0'];
 const SHADE = ['#8f1d1b', '#1b4a8f', '#176b2b', '#a87a05', '#4f2299', '#a8460a', '#0b7a7a', '#a8336e'];
@@ -673,7 +673,7 @@ function buildScene(id) {
   const start = new THREE.Mesh(new THREE.PlaneGeometry(16, TW), std({ map: chk, roughness: .7 }));
   start.rotation.order = 'YXZ'; start.rotation.set(-Math.PI / 2, -T.A[0], 0); start.position.set(T.X[0], T.H[0] + .6, T.Y[0]); start.receiveShadow = true; scene.add(start);
   const gateM = std({ color: '#e8e8e8', roughness: .5 });
-  const banner = canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#d6332b'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23f'; g.font = 'italic 900 44px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CIRCUIT BREAKERS', w / 2, h / 2 + 2); });
+  const banner = canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#d6332b'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd23f'; g.font = 'italic 900 44px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LOOPRUSH', w / 2, h / 2 + 2); });
   banner.wrapS = banner.wrapT = THREE.ClampToEdgeWrapping;
   const gate = new THREE.Group();
   for (const z of [-E - 8, E + 8]) { const p = new THREE.Mesh(box(5, 70, 5), gateM); p.position.set(0, 35, z); p.castShadow = true; gate.add(p); }
