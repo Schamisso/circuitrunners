@@ -1211,10 +1211,21 @@ async function iceServers() {
   } catch (e) {}
   return base;
 }
+function netState(st) {
+  if (G.mode !== 'host') return;
+  if (st === 'lost') $('lobErr').textContent = 'Verbindung zum Vermittlungsserver unterbrochen – verbinde neu … (Spiel im Vordergrund lassen)';
+  if (st === 'ok' && roomCode) $('lobErr').textContent = '';
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && peer && peer.disconnected && peer._retry) peer._retry(); });
 async function newPeer(id) {
   const cfg = { debug: 0, config: { iceServers: await iceServers() } };
   const p = id ? new Peer(id, cfg) : new Peer(cfg);
-  p.on('disconnected', () => { try { if (!p.destroyed) p.reconnect(); } catch (e) {} });   // Verbindung zum Vermittler kurz weg
+  // Verbindung zum Vermittlungsserver weg (z. B. App kurz im Hintergrund): immer wieder neu verbinden, Code bleibt gleich
+  let tries = 0;
+  const retry = () => { if (p.destroyed || !p.disconnected) return; try { p.reconnect(); } catch (e) {} tries++; setTimeout(retry, Math.min(8000, 1000 * tries)); };
+  p.on('disconnected', () => { netState('lost'); setTimeout(retry, 500); });
+  p.on('open', () => { tries = 0; netState('ok'); });
+  p._retry = retry;
   return p;
 }
 
@@ -1237,8 +1248,9 @@ async function host() {
   peer = p;
   peer.on('open', () => { roomCode = code; $('lobCode').textContent = fmtCode(code); $('lobInfo').textContent = 'Schick den Mitspielern die Einladung oder sag ihnen den Code. Klappt im selben WLAN und übers Internet.'; });
   peer.on('error', e => {
-    if (e.type === 'unavailable-id') { const q = peer; peer = null; try { q.destroy(); } catch (x) {} host(); }
-    else if (G.phase === 'lobby') $('lobErr').textContent = 'Fehler: ' + e.type + ' (Internet für den Verbindungsaufbau nötig)';
+    if (e.type === 'unavailable-id' && !roomCode) { const q = peer; peer = null; try { q.destroy(); } catch (x) {} host(); }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed', 'unavailable-id', 'disconnected'].includes(e.type)) { netState('lost'); setTimeout(() => peer && peer._retry && peer._retry(), 1500); }
+    else if (G.phase === 'lobby') $('lobErr').textContent = 'Fehler: ' + e.type;
   });
   peer.on('connection', c => {
     let slot = null, asked = false;
@@ -1300,7 +1312,12 @@ async function join() {
     if (G.mode !== 'client') return;
     leave(e.type === 'peer-unavailable' ? 'Kein Spiel mit diesem Code gefunden.' : 'Verbindungsfehler: ' + e.type);
   });
-  setTimeout(() => { if (G.mode === 'client' && !(conn && conn.open)) leave('Verbindung klappt nicht. Code richtig? Läuft das Spiel beim Host noch?'); }, 20000);
+  setTimeout(() => {
+    if (G.mode !== 'client' || (conn && conn.open)) return;
+    if (!peer || !peer.open) leave('Keine Verbindung zum Vermittlungsserver. Ist das Gerät online?');
+    else leave(TURN_URL ? 'Der Host wurde gefunden, aber die Verbindung kommt nicht zustande. Läuft das Spiel beim Host im Vordergrund?'
+      : 'Der Host wurde gefunden, aber euer Netz blockiert die direkte Verbindung. Dafür braucht es den Ausweichweg (TURN).');
+  }, 20000);
 }
 function onData(d) {
   if (!d) return;
