@@ -1,0 +1,11 @@
+{
+  "name": "Looprush",
+  "short_name": "Looprush",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#241a38",
+  "theme_color": "#241a38",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}
